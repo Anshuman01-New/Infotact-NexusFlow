@@ -3,8 +3,8 @@ const mongoose = require('mongoose');
 const AlertSchema = new mongoose.Schema(
   {
     workflowId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Workflow'
+      type: mongoose.Schema.Types.Mixed,
+      default: null
     },
     workflowName: {
       type: String
