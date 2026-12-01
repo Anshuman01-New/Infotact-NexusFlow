@@ -142,10 +142,10 @@ exports.createWorkflow = async (req, res) => {
       message: 'Workflow created and validated successfully.',
       data: saved
     });
-  } catch (error) {
+  } catch (error) {    
     return res.status(500).json({
       success: false,
-      error: error.message
+      error: error.code==11000?"A workflow with the same name already exists.":error.message
     });
   }
 };
