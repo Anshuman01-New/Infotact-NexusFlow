@@ -1,42 +1,33 @@
 import React, { useState } from 'react';
 import Navbar from './components/Navbar';
+import Dashboard from './pages/Dashboard';
 import WorkflowBuilder from './pages/WorkflowBuilder';
+import Devices from './pages/Devices';
 import Telemetry from './pages/Telemetry';
+import Alerts from './pages/Alerts';
 
 function App() {
-  const [activeTab, setActiveTab] = useState('builder');
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [jsonModalOpen, setJsonModalOpen] = useState(false);
-  const [saveNotification, setSaveNotification] = useState(false);
-
-  const handleSave = () => {
-    setSaveNotification(true);
-    setTimeout(() => setSaveNotification(false), 3000);
-  };
-
-  const handleExport = () => {
-    setJsonModalOpen(true);
-  };
 
   return (
     <div className="nexusflow-app" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#090d16' }}>
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        onSave={handleSave}
-        onExport={handleExport}
       />
 
       <main style={{ flex: 1, position: 'relative' }}>
-        {activeTab === 'builder' ? (
+        {activeTab === 'dashboard' && <Dashboard />}
+        {activeTab === 'builder' && (
           <WorkflowBuilder
             jsonModalOpen={jsonModalOpen}
             setJsonModalOpen={setJsonModalOpen}
-            saveNotification={saveNotification}
-            setSaveNotification={setSaveNotification}
           />
-        ) : (
-          <Telemetry />
         )}
+        {activeTab === 'devices' && <Devices />}
+        {activeTab === 'telemetry' && <Telemetry />}
+        {activeTab === 'alerts' && <Alerts />}
       </main>
     </div>
   );

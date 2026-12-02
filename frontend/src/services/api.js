@@ -57,6 +57,16 @@ export const api = {
     return response.data;
   },
 
+  getDeviceById: async (deviceId) => {
+    const response = await apiClient.get(`/devices/${deviceId}`);
+    return response.data;
+  },
+
+  deleteDevice: async (deviceId) => {
+    const response = await apiClient.delete(`/devices/${deviceId}`);
+    return response.data;
+  },
+
   // Week 2: Workflows & Stream Compiler
   validateWorkflow: async (graph) => {
     const response = await apiClient.post('/workflows/validate', { graph });
@@ -103,6 +113,32 @@ export const api = {
 
   getEngineStatus: async () => {
     const response = await apiClient.get('/workflows/engine/status');
+    return response.data;
+  },
+
+  // Week 3 & 4: Alerts
+  getAlerts: async (params = {}) => {
+    const response = await apiClient.get('/alerts', { params });
+    return response.data;
+  },
+
+  acknowledgeAlert: async (id) => {
+    const response = await apiClient.patch(`/alerts/${id}/acknowledge`);
+    return response.data;
+  },
+
+  resolveAlert: async (id) => {
+    const response = await apiClient.patch(`/alerts/${id}/resolve`);
+    return response.data;
+  },
+
+  deleteAlert: async (id) => {
+    const response = await apiClient.delete(`/alerts/${id}`);
+    return response.data;
+  },
+
+  testWebhook: async (target, samplePayload) => {
+    const response = await apiClient.post('/alerts/test-webhook', { target, samplePayload });
     return response.data;
   }
 };
