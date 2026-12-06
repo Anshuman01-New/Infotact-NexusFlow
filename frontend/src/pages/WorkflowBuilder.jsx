@@ -18,6 +18,8 @@ import ConditionNode from '../components/CustomNodes/ConditionNode';
 import ActionNode from '../components/CustomNodes/ActionNode';
 import Sidebar from '../components/Sidebar';
 import api from '../services/api';
+import socketService from '../services/socket';
+import { useNexusAuth } from '../context/AuthContext';
 
 import {
   X,
@@ -35,7 +37,9 @@ import {
   RefreshCw,
   Cpu,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Zap,
+  Menu
 } from 'lucide-react';
 
 const nodeTypes = {
@@ -120,6 +124,7 @@ const initialEdges = [
 let idCounter = 10;
 
 const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
+  const { can, role, userProfile } = useNexusAuth();
   const reactFlowWrapper = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -128,6 +133,7 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
   const [reactFlowInstance, setReactFlowInstance] = useState(null);
   const [selectedNode, setSelectedNode] = useState(null);
   const [workflowName, setWorkflowName] = useState('Turbine Temperature Alert Workflow');
+  const [workflowId, setWorkflowId] = useState('000000000000000000000000');
 
   // Modals & Panels
   const [validationResult, setValidationResult] = useState(null);
@@ -141,6 +147,87 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
   const [savedWorkflowsModal, setSavedWorkflowsModal] = useState(false);
   const [savedList, setSavedList] = useState([]);
   const [saveToast, setSaveToast] = useState(null);
+
+  // Week 4: Glowing Connection Wires Visual Feedback
+  const [lastStepEvent, setLastStepEvent] = useState(null);
+  const [registeredDevices, setRegisteredDevices] = useState([]);
+
+  useEffect(() => {
+    const fetchRegisteredDevices = async () => {
+      try {
+        const res = await api.getDevices();
+        
+        if (res.data) {
+          setRegisteredDevices(res.data);
+        }
+      } catch (err) {
+        console.error('Failed to load registered devices for workflow builder:', err);
+      }
+    };
+    fetchRegisteredDevices();
+  }, []);
+
+  const triggerWireGlow = useCallback((edgeId, color = '#38bdf8') => {
+    setEdges((eds) =>
+      eds.map((e) => {
+        if (!edgeId || e.id === edgeId) {
+          return {
+            ...e,
+            animated: true,
+            style: {
+              stroke: color,
+              strokeWidth: 4,
+              filter: `drop-shadow(0 0 10px ${color})`
+            }
+          };
+        }
+        return e;
+      })
+    );
+
+    setTimeout(() => {
+      setEdges((eds) =>
+        eds.map((e) => {
+          if (!edgeId || e.id === edgeId) {
+            return {
+              ...e,
+              animated: true,
+              style: {
+                stroke: '#3b82f6',
+                strokeWidth: 2,
+                filter: 'none'
+              }
+            };
+          }
+          return e;
+        })
+      );
+    }, 1200);
+  }, [setEdges]);
+
+  // Listen for live pipeline step events from backend RxJS engine
+  useEffect(() => {
+    socketService.connect();
+    const unsub = socketService.onPipelineStep((step) => {
+      setLastStepEvent(step);
+      edges.forEach((edge) => {
+        if (edge.target === step.nodeId || edge.source === step.nodeId) {
+          triggerWireGlow(edge.id, step.conditionMet ? '#ef4444' : '#38bdf8');
+        }
+      });
+    });
+
+    return () => unsub();
+  }, [edges, triggerWireGlow]);
+
+  // Demo pulse button for glowing wires
+  const handlePulseDemo = () => {
+    edges.forEach((edge, idx) => {
+      setTimeout(() => {
+        triggerWireGlow(edge.id, idx % 2 === 0 ? '#38bdf8' : '#34d399');
+      }, idx * 350);
+    });
+  };
 
   // Connect Nodes
   const onConnect = useCallback(
@@ -307,6 +394,24 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
       setTimeout(() => setSaveToast(null), 5000);
     }
   };
+  const handleUpdateInBackend = async () => {
+    try {
+      const graph = getSerializedGraph();
+      const payload = {
+        name: workflowName,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        isActive: true
+      };
+
+      await api.updateWorkflow(workflowId, payload);
+      setSaveToast({ success: true, message: `Updated '${workflowName}' in MongoDB!` });
+      setTimeout(() => setSaveToast(null), 4000);
+    } catch (err) {
+      setSaveToast({ success: false, message: `Update error: ${err.response?.data?.error || err.message}` });
+      setTimeout(() => setSaveToast(null), 5000);
+    }
+  };
 
   // Week 2: Load workflows list
   const handleOpenLoadModal = async () => {
@@ -321,11 +426,28 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
 
   const handleSelectWorkflow = (wf) => {
     setWorkflowName(wf.name || 'Imported Workflow');
+    setWorkflowId(wf._id);
     if (wf.nodes && wf.nodes.length > 0) setNodes(wf.nodes);
     if (wf.edges) setEdges(wf.edges);
     setSavedWorkflowsModal(false);
     setSaveToast({ success: true, message: `Loaded workflow '${wf.name}'` });
     setTimeout(() => setSaveToast(null), 3000);
+  };
+
+  const handleDeleteWorkflow = async (e, wf) => {
+    // Prevent the row click (load) from firing
+    e.stopPropagation();
+    if (!window.confirm(`Delete workflow "${wf.name}"? This will also undeploy it from the rule engine if active.`)) return;
+    try {
+      await api.deleteWorkflow(wf._id);
+      // Remove from local list so the modal updates immediately
+      setSavedList((prev) => prev.filter((w) => w._id !== wf._id));
+      setSaveToast({ success: true, message: `Workflow "${wf.name}" deleted successfully.` });
+      setTimeout(() => setSaveToast(null), 4000);
+    } catch (err) {
+      setSaveToast({ success: false, message: `Failed to delete "${wf.name}": ${err.response?.data?.error || err.message}` });
+      setTimeout(() => setSaveToast(null), 5000);
+    }
   };
 
   // JSON Download
@@ -367,6 +489,49 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
 
   return (
     <div style={{ display: 'flex', width: '100%', height: 'calc(100vh - 60px)', position: 'relative' }}>
+      <style>{`
+        .workflow-toolbar { box-sizing: border-box; }
+        .desktop-action-buttons { display: flex; align-items: center; gap: 8px; }
+        .mobile-action-menu { display: none; position: relative; flex-shrink: 0; }
+        .mobile-action-menu summary {
+          list-style: none; display: flex; align-items: center; justify-content: center;
+          gap: 7px; padding: 8px 12px; border: 1px solid #334155; border-radius: 7px;
+          background: #1e293b; color: #f8fafc; font-size: 12px; font-weight: 600;
+          cursor: pointer; user-select: none;
+        }
+        .mobile-action-menu summary::-webkit-details-marker { display: none; }
+        .mobile-action-dropdown {
+          position: absolute; top: calc(100% + 9px); right: 0; z-index: 50;
+          display: flex; flex-direction: column; gap: 7px;
+          width: min(230px, calc(100vw - 40px)); max-height: min(70vh, 420px);
+          overflow-y: auto; padding: 10px; border: 1px solid #334155;
+          border-radius: 10px; background: #0f172a;
+          box-shadow: 0 16px 35px rgba(0, 0, 0, 0.45);
+        }
+        .mobile-action-dropdown button {
+          display: flex; align-items: center; gap: 9px; width: 100%;
+          padding: 10px 11px; border: 1px solid #334155; border-radius: 7px;
+          background: #1e293b; color: #e2e8f0; font-size: 12px;
+          font-weight: 600; text-align: left; cursor: pointer;
+        }
+        .mobile-action-dropdown button:disabled { opacity: .55; cursor: not-allowed; }
+        @media (max-width: 900px) {
+          .workflow-toolbar {
+            left: 10px !important; right: 10px !important; top: 10px !important;
+            padding: 8px 10px !important; gap: 8px !important;
+          }
+          .workflow-name-group { flex: 1; min-width: 0; }
+          .workflow-name-group input { width: 100% !important; min-width: 0; box-sizing: border-box; }
+          .workflow-name-group > span { display: none; }
+          .desktop-action-buttons { display: none !important; }
+          .mobile-action-menu { display: block; }
+        }
+        @media (max-width: 420px) {
+          .workflow-toolbar { padding: 7px !important; }
+          .workflow-name-group input { font-size: 11px !important; padding: 6px 7px !important; }
+          .mobile-action-menu summary { padding: 7px 9px; }
+        }
+      `}</style>
       {/* Left Sidebar Palette */}
       <Sidebar />
 
@@ -374,6 +539,7 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
       <div ref={reactFlowWrapper} style={{ flex: 1, height: '100%', background: '#090d16', position: 'relative' }}>
         {/* Canvas Toolbar */}
         <div
+          className="workflow-toolbar"
           style={{
             position: 'absolute',
             top: '14px',
@@ -392,7 +558,7 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
           }}
         >
           {/* Workflow Name input */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="workflow-name-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 600 }}>Workflow:</span>
             <input
               type="text"
@@ -411,62 +577,30 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
             />
           </div>
 
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Week 2: Validate Graph */}
-            <button
-              onClick={handleValidateGraph}
-              disabled={validating}
-              style={{
-                background: '#1e293b',
-                color: '#38bdf8',
-                border: '1px solid #0284c7',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
+          {/* Desktop Action Buttons */}
+          <div className="desktop-action-buttons">
+            <button onClick={handleValidateGraph} disabled={validating} style={{ background: '#1e293b', color: '#38bdf8', border: '1px solid #0284c7', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <CheckCheck size={14} /> Validate Graph
             </button>
-
-            {/* Week 2: Test Simulation */}
-            <button
-              onClick={handleRunSimulation}
-              disabled={simLoading}
-              style={{
-                background: '#166534',
-                color: '#86efac',
-                border: '1px solid #22c55e',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
+            <button onClick={handleRunSimulation} disabled={simLoading} style={{ background: '#166534', color: '#86efac', border: '1px solid #22c55e', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Play size={14} fill="#86efac" /> Run Simulation
             </button>
-
-            {/* Save to Backend */}
+            <button onClick={handlePulseDemo} title="Test Visual Wire Glow Feedback" style={{ background: '#1e293b', color: '#facc15', border: '1px solid #ca8a04', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Zap size={14} fill="#facc15" /> Glow Wires
+            </button>
             <button
               onClick={handleSaveToBackend}
+              disabled={!can('canMutateWorkflows')}
+              title={!can('canMutateWorkflows') ? `Read-only (${role} role)` : 'Save workflow to MongoDB'}
               style={{
-                background: '#2563eb',
-                color: '#ffffff',
+                background: can('canMutateWorkflows') ? '#2563eb' : '#1e293b',
+                color: can('canMutateWorkflows') ? '#fff' : '#64748b',
                 border: 'none',
                 padding: '6px 12px',
                 borderRadius: '6px',
                 fontSize: '12px',
                 fontWeight: 600,
-                cursor: 'pointer',
+                cursor: can('canMutateWorkflows') ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px'
@@ -474,66 +608,70 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
             >
               <Save size={14} /> Save to Cloud
             </button>
-
-            {/* Load Saved */}
             <button
-              onClick={handleOpenLoadModal}
+              onClick={handleUpdateInBackend}
+              disabled={!can('canMutateWorkflows')}
+              title={!can('canMutateWorkflows') ? `Read-only (${role} role)` : 'Update loaded workflow'}
               style={{
-                background: '#1e293b',
-                color: '#cbd5e1',
-                border: '1px solid #334155',
+                background: can('canMutateWorkflows') ? '#2563eb' : '#1e293b',
+                color: can('canMutateWorkflows') ? '#fff' : '#64748b',
+                border: 'none',
                 padding: '6px 12px',
                 borderRadius: '6px',
                 fontSize: '12px',
-                cursor: 'pointer',
+                fontWeight: 600,
+                cursor: can('canMutateWorkflows') ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px'
               }}
             >
+              <Save size={14} /> Update Workflow
+            </button>
+            <button onClick={handleOpenLoadModal} style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <FolderOpen size={14} /> Load
             </button>
-
-            {/* Export JSON */}
-            <button
-              onClick={() => setJsonModalOpen(true)}
-              style={{
-                background: '#1e293b',
-                color: '#cbd5e1',
-                border: '1px solid #334155',
-                padding: '6px 10px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                cursor: 'pointer'
-              }}
-            >
+            <button onClick={() => setJsonModalOpen(true)} title="View / Export JSON" style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', padding: '6px 10px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}>
               <Code size={14} />
             </button>
-
-            {/* File Upload Hidden Input */}
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileImport}
-              accept=".json"
-              style={{ display: 'none' }}
-            />
-            <button
-              title="Import JSON Workflow"
-              onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              style={{
-                background: '#1e293b',
-                color: '#cbd5e1',
-                border: '1px solid #334155',
-                padding: '6px 10px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                cursor: 'pointer'
-              }}
-            >
+            <button title="Import JSON Workflow" onClick={() => fileInputRef.current && fileInputRef.current.click()} style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', padding: '6px 10px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}>
               <Upload size={14} />
             </button>
           </div>
+
+          {/* Shared hidden file input for desktop and mobile */}
+          <input type="file" ref={fileInputRef} onChange={handleFileImport} accept=".json" style={{ display: 'none' }} />
+
+          {/* Compact Menu Bar for Smaller Screens */}
+          <details className="mobile-action-menu">
+            <summary><Menu size={16} /> Menu</summary>
+            <div className="mobile-action-dropdown">
+              <button disabled={validating} onClick={(e) => { e.currentTarget.closest('details').open = false; handleValidateGraph(); }}>
+                <CheckCheck size={15} color="#38bdf8" /> Validate Graph
+              </button>
+              <button disabled={simLoading} onClick={(e) => { e.currentTarget.closest('details').open = false; handleRunSimulation(); }}>
+                <Play size={15} color="#86efac" /> Run Simulation
+              </button>
+              <button onClick={(e) => { e.currentTarget.closest('details').open = false; handlePulseDemo(); }}>
+                <Zap size={15} color="#facc15" /> Glow Wires
+              </button>
+              <button disabled={!can('canMutateWorkflows')} onClick={(e) => { e.currentTarget.closest('details').open = false; handleSaveToBackend(); }}>
+                <Save size={15} color="#60a5fa" /> Save to Cloud
+              </button>
+              <button disabled={!can('canMutateWorkflows')} onClick={(e) => { e.currentTarget.closest('details').open = false; handleUpdateInBackend(); }}>
+                <Save size={15} color="#60a5fa" /> Update Workflow
+              </button>
+              <button onClick={(e) => { e.currentTarget.closest('details').open = false; handleOpenLoadModal(); }}>
+                <FolderOpen size={15} /> Load Workflow
+              </button>
+              <button onClick={(e) => { e.currentTarget.closest('details').open = false; setJsonModalOpen(true); }}>
+                <Code size={15} /> View / Export JSON
+              </button>
+              <button onClick={(e) => { e.currentTarget.closest('details').open = false; fileInputRef.current?.click(); }}>
+                <Upload size={15} /> Import JSON
+              </button>
+            </div>
+          </details>
         </div>
 
         <ReactFlow
@@ -630,13 +768,40 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
           {selectedNode.type === 'sensor' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '11px', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Device ID</label>
-                <input
-                  type="text"
-                  value={selectedNode.data.deviceId || ''}
-                  onChange={(e) => updateSelectedNodeData('deviceId', e.target.value)}
-                  style={{ width: '100%', background: '#1e293b', border: '1px solid #334155', color: '#fff', padding: '8px', borderRadius: '6px', fontSize: '12px' }}
-                />
+                <label style={{ fontSize: '11px', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>
+                  Device ID (Registered Devices Only)
+                </label>
+                {registeredDevices.length === 0 ? (
+                  <div style={{ padding: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '6px', fontSize: '12px', color: '#f87171' }}>
+                    No registered devices found. Please register devices in the Device Fleet section first.
+                  </div>
+                ) : (
+                  <select
+                    value={selectedNode.data.deviceId || ''}
+                    onChange={(e) => {
+                      const newId = e.target.value;
+                      const dev = registeredDevices.find((d) => d.deviceId === newId);
+                      updateSelectedNodeData('deviceId', newId);
+                      if (dev) {
+                        updateSelectedNodeData('label', dev.name || newId);
+                        if (dev.location) updateSelectedNodeData('location', dev.location);
+                      }
+                    }}
+                    style={{ width: '100%', background: '#1e293b', border: '1px solid #334155', color: '#fff', padding: '8px', borderRadius: '6px', fontSize: '12px' }}
+                  >
+                    <option value="" disabled>-- Select Registered Device --</option>
+                    {selectedNode.data.deviceId && !registeredDevices.some((d) => d.deviceId === selectedNode.data.deviceId) && (
+                      <option value={selectedNode.data.deviceId} disabled>
+                        {selectedNode.data.deviceId} (Unregistered / Legacy)
+                      </option>
+                    )}
+                    {registeredDevices.map((d) => (
+                      <option key={d.deviceId} value={d.deviceId}>
+                        {d.deviceId} - {d.name} ({d.type})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label style={{ fontSize: '11px', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Metric Stream</label>
@@ -1078,9 +1243,36 @@ const WorkflowBuilderContent = ({ jsonModalOpen, setJsonModalOpen }) => {
                         Nodes: {wf.nodes?.length || 0} | Edges: {wf.edges?.length || 0} | Last updated: {new Date(wf.updatedAt).toLocaleDateString()}
                       </div>
                     </div>
-                    <span style={{ fontSize: '11px', background: wf.isActive ? 'rgba(34, 197, 94, 0.15)' : 'rgba(100, 116, 139, 0.15)', color: wf.isActive ? '#4ade80' : '#94a3b8', padding: '3px 8px', borderRadius: '4px' }}>
-                      {wf.isActive ? 'Active' : 'Draft'}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span style={{ fontSize: '11px', background: wf.isActive ? 'rgba(34, 197, 94, 0.15)' : 'rgba(100, 116, 139, 0.15)', color: wf.isActive ? '#4ade80' : '#94a3b8', padding: '3px 8px', borderRadius: '4px' }}>
+                        {wf.isActive ? 'Active' : 'Draft'}
+                      </span>
+                      {(role === 'admin' || (can('canMutateWorkflows') && wf.createdBy === userProfile?.clerkId)) && (
+                        <button
+                          title="Delete this workflow from MongoDB"
+                          onClick={(e) => handleDeleteWorkflow(e, wf)}
+                          style={{
+                            background: 'rgba(239,68,68,0.12)',
+                            border: '1px solid rgba(239,68,68,0.3)',
+                            borderRadius: '6px',
+                            color: '#f87171',
+                            cursor: 'pointer',
+                            padding: '4px 8px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            transition: 'background 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(239,68,68,0.25)'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(239,68,68,0.12)'; }}
+                        >
+                          <Trash2 size={13} />
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}

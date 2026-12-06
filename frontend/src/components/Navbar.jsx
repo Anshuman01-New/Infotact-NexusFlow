@@ -1,27 +1,82 @@
 import React, { useEffect, useState } from 'react';
-import { Network, Database, RefreshCw, Cpu, Layers } from 'lucide-react';
+import { UserButton } from "@clerk/react";
+import {
+  Network,
+  LayoutDashboard,
+  GitBranch,
+  Cpu,
+  Database,
+  BellRing,
+  Shield
+} from 'lucide-react';
 import api from '../services/api';
+import socketService from '../services/socket';
+import { useNexusAuth } from '../context/AuthContext';
 
-const Navbar = ({ activeTab, setActiveTab, onSave, onExport, onClear }) => {
+const ROLE_BADGE = {
+  admin: { bg: 'rgba(168, 85, 247, 0.2)', border: '1px solid rgba(168, 85, 247, 0.5)', color: '#d8b4fe' },
+  operator: { bg: 'rgba(56, 189, 248, 0.18)', border: '1px solid rgba(56, 189, 248, 0.45)', color: '#7dd3fc' },
+  viewer: { bg: 'rgba(148, 163, 184, 0.15)', border: '1px solid rgba(148, 163, 184, 0.35)', color: '#cbd5e1' }
+};
+
+const Navbar = ({ activeTab, setActiveTab }) => {
+  const { role, can, userProfile } = useNexusAuth();
   const [health, setHealth] = useState({ status: 'checking', db: 'unknown' });
+  const [wsOnline, setWsOnline] = useState(socketService.isConnected);
+  const [activeAlertCount, setActiveAlertCount] = useState(0);
 
-  const fetchHealth = async () => {
+  const fetchHealthAndAlerts = async () => {
     try {
-      const data = await api.checkHealth();
+      const [hData, aData] = await Promise.all([
+        api.checkHealth(),
+        userProfile
+          ? api.getAlerts({ status: 'active', limit: 1 }).catch(() => ({ activeCount: 0 }))
+          : Promise.resolve({ activeCount: 0 })
+      ]);
+
       setHealth({
-        status: data.status === 'ok' ? 'online' : 'degraded',
-        db: data.database.status
+        status: hData.status === 'ok' ? 'online' : 'degraded',
+        db: hData.database.status
       });
+
+      if (aData && aData.activeCount !== undefined) {
+        setActiveAlertCount(aData.activeCount);
+      }
     } catch {
       setHealth({ status: 'offline', db: 'disconnected' });
     }
   };
 
   useEffect(() => {
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 15000);
-    return () => clearInterval(interval);
-  }, []);
+    fetchHealthAndAlerts();
+    setWsOnline(socketService.isConnected);
+
+    const unsubConn = socketService.on('connection:change', (online) => {
+      setWsOnline(online);
+    });
+
+    const unsubAlert = socketService.onAlert(() => {
+      setActiveAlertCount(prev => prev + 1);
+    });
+
+    const interval = setInterval(fetchHealthAndAlerts, 15000);
+    return () => {
+      clearInterval(interval);
+      unsubConn();
+      unsubAlert();
+    };
+  }, [userProfile]);
+
+  const navItems = [
+    { id: 'dashboard', label: 'Live Dashboard', icon: LayoutDashboard },
+    { id: 'builder', label: 'Workflow Builder', icon: GitBranch },
+    { id: 'devices', label: 'Device Fleet', icon: Cpu },
+    { id: 'telemetry', label: 'Telemetry Storage', icon: Database },
+    { id: 'alerts', label: 'Alert History', icon: BellRing, badge: activeAlertCount },
+    ...(can('canManageUsers') ? [{ id: 'access', label: 'Access Control', icon: Shield }] : [])
+  ];
+
+  const badgeStyle = ROLE_BADGE[role] || ROLE_BADGE.viewer;
 
   return (
     <header
@@ -58,15 +113,15 @@ const Navbar = ({ activeTab, setActiveTab, onSave, onExport, onClear }) => {
             <span
               style={{
                 fontSize: '10px',
-                background: '#1e293b',
-                color: '#38bdf8',
-                border: '1px solid #334155',
+                background: '#166534',
+                color: '#86efac',
+                border: '1px solid #22c55e',
                 padding: '2px 6px',
                 borderRadius: '4px',
                 fontWeight: 600
               }}
             >
-              WEEK 2
+              WEEKS 1-4 COMPLETE
             </span>
           </div>
           <div style={{ fontSize: '11px', color: '#64748b' }}>
@@ -76,51 +131,62 @@ const Navbar = ({ activeTab, setActiveTab, onSave, onExport, onClear }) => {
       </div>
 
       {/* Navigation tabs */}
-      <nav style={{ display: 'flex', gap: '6px', background: '#0f172a', padding: '4px', borderRadius: '8px', border: '1px solid #1e293b' }}>
-        <button
-          onClick={() => setActiveTab('builder')}
-          style={{
-            background: activeTab === 'builder' ? '#2563eb' : 'transparent',
-            color: activeTab === 'builder' ? '#ffffff' : '#94a3b8',
-            border: 'none',
-            padding: '7px 16px',
-            borderRadius: '6px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          Visual Workflow Builder
-        </button>
-        <button
-          onClick={() => setActiveTab('telemetry')}
-          style={{
-            background: activeTab === 'telemetry' ? '#2563eb' : 'transparent',
-            color: activeTab === 'telemetry' ? '#ffffff' : '#94a3b8',
-            border: 'none',
-            padding: '7px 16px',
-            borderRadius: '6px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          Telemetry Storage & Data
-        </button>
+      <nav style={{ display: 'flex', gap: '4px', background: '#0f172a', padding: '4px', borderRadius: '8px', border: '1px solid #1e293b' }}>
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              style={{
+                background: isActive ? '#2563eb' : 'transparent',
+                color: isActive ? '#ffffff' : '#94a3b8',
+                border: 'none',
+                padding: '6px 14px',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+                position: 'relative'
+              }}
+            >
+              <Icon size={14} />
+              <span>{item.label}</span>
+              {item.badge > 0 && (
+                <span
+                  style={{
+                    background: '#ef4444',
+                    color: '#fff',
+                    borderRadius: '10px',
+                    padding: '1px 5px',
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    marginLeft: '2px'
+                  }}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
-      {/* Status & Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        {/* Backend & DB Health */}
+      {/* Status Badges */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        {/* WebSocket Real-Time Status */}
         <div
-          title={`Backend: ${health.status} | MongoDB: ${health.db}`}
+          title={wsOnline ? 'Socket.IO Real-Time Stream Connected' : 'Socket.IO Connecting...'}
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            padding: '5px 12px',
+            gap: '6px',
+            padding: '5px 10px',
             borderRadius: '20px',
             background: '#0f172a',
             border: '1px solid #1e293b',
@@ -132,48 +198,70 @@ const Navbar = ({ activeTab, setActiveTab, onSave, onExport, onClear }) => {
               width: '8px',
               height: '8px',
               borderRadius: '50%',
-              background: health.status === 'online' ? '#10b981' : health.status === 'checking' ? '#f59e0b' : '#ef4444'
+              background: wsOnline ? '#22c55e' : '#f59e0b',
+              boxShadow: wsOnline ? '0 0 8px #22c55e' : 'none'
             }}
           />
           <span style={{ color: '#cbd5e1' }}>
-            MongoDB {health.db === 'connected' ? 'Time-Series OK' : 'Offline'}
+            {wsOnline ? 'Live Socket.IO' : 'Connecting'}
           </span>
         </div>
 
-        {activeTab === 'builder' && (
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              onClick={onExport}
-              style={{
-                background: '#1e293b',
-                color: '#e2e8f0',
-                border: '1px solid #334155',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer'
-              }}
-            >
-              Export JSON
-            </button>
-            <button
-              onClick={onSave}
-              style={{
-                background: '#2563eb',
-                color: '#ffffff',
-                border: 'none',
-                padding: '6px 14px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              Save Workflow
-            </button>
-          </div>
-        )}
+        {/* MongoDB Health */}
+        <div
+          title={`MongoDB: ${health.db}`}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 10px',
+            borderRadius: '20px',
+            background: '#0f172a',
+            border: '1px solid #1e293b',
+            fontSize: '11px'
+          }}
+        >
+          <span
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: health.status === 'online' ? '#10b981' : '#ef4444'
+            }}
+          />
+          <span style={{ color: '#cbd5e1' }}>
+            Time-Series {health.db === 'connected' ? 'OK' : 'Offline'}
+          </span>
+        </div>
+
+        {/* User Role Pill & Clerk UserButton */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            paddingLeft: '8px',
+            borderLeft: '1px solid #1e293b'
+          }}
+        >
+          <span
+            title={`Signed in as ${userProfile?.fullName || userProfile?.email || 'User'} (${role})`}
+            style={{
+              fontSize: '10px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              padding: '3px 8px',
+              borderRadius: '6px',
+              background: badgeStyle.bg,
+              border: badgeStyle.border,
+              color: badgeStyle.color
+            }}
+          >
+            {role}
+          </span>
+          <UserButton />
+        </div>
       </div>
     </header>
   );

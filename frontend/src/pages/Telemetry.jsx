@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
+import { useNexusAuth } from '../context/AuthContext';
 import { Database, Plus, RefreshCw, Layers, CheckCircle2, AlertCircle, Cpu, Thermometer, Gauge, Activity } from 'lucide-react';
 
 const Telemetry = () => {
+  const { can, role } = useNexusAuth();
   const [stats, setStats] = useState(null);
   const [readings, setReadings] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -27,7 +29,12 @@ const Telemetry = () => {
 
       if (statsRes.stats) setStats(statsRes.stats);
       if (telemetryRes.data) setReadings(telemetryRes.data);
-      if (devicesRes.data) setDevices(devicesRes.data);
+      if (devicesRes.data) {
+        setDevices(devicesRes.data);
+        if (devicesRes.data.length > 0 && (!testDevice || !devicesRes.data.some(d => d.deviceId === testDevice))) {
+          setTestDevice(devicesRes.data[0].deviceId);
+        }
+      }
     } catch (err) {
       console.error('Error fetching telemetry data:', err);
     } finally {
@@ -42,8 +49,14 @@ const Telemetry = () => {
   // Handle single reading ingestion test
   const handleIngestSingle = async (e) => {
     e.preventDefault();
+    if (!testDevice || devices.length === 0) {
+      setIngestStatus({ error: true, msg: 'No registered device selected. Please register a device in Device Fleet first.' });
+      return;
+    }
+
     try {
       setIngestStatus({ loading: true, msg: 'Ingesting to MongoDB Time-Series...' });
+      const currentDev = devices.find(d => d.deviceId === testDevice);
       const payload = {
         deviceId: testDevice,
         temperature: parseFloat(testTemp),
@@ -52,8 +65,8 @@ const Telemetry = () => {
         humidity: 45.0,
         metadata: {
           deviceId: testDevice,
-          deviceType: testDevice.startsWith('TURBINE') ? 'Turbine Sensor' : 'Motor Sensor',
-          location: 'Factory Floor Block-A'
+          deviceType: currentDev?.type || 'sensor',
+          location: currentDev?.location || 'Factory Floor Block-A'
         }
       };
 
@@ -69,8 +82,14 @@ const Telemetry = () => {
 
   // Handle batch ingestion test (10 readings)
   const handleIngestBatch = async () => {
+    if (!testDevice || devices.length === 0) {
+      setIngestStatus({ error: true, msg: 'No registered device selected. Please register a device in Device Fleet first.' });
+      return;
+    }
+
     try {
       setIngestStatus({ loading: true, msg: 'Inserting batch of 10 readings...' });
+      const currentDev = devices.find(d => d.deviceId === testDevice);
       const batch = [];
       const now = Date.now();
       for (let i = 0; i < 10; i++) {
@@ -80,10 +99,11 @@ const Telemetry = () => {
           temperature: Math.round((75 + Math.random() * 25) * 10) / 10,
           pressure: Math.round((90 + Math.random() * 30) * 10) / 10,
           vibration: Math.round((1.5 + Math.random() * 4.0) * 10) / 10,
+          humidity: Math.round((40 + Math.random() * 40) * 10) / 10,
           metadata: {
             deviceId: testDevice,
-            deviceType: 'Turbine Sensor',
-            location: 'Factory Floor Block-A'
+            deviceType: currentDev?.type || 'Turbine Sensor',
+            location: currentDev?.location || 'Factory Floor Block-A'
           }
         });
       }
@@ -153,19 +173,38 @@ const Telemetry = () => {
             Test storing readings into the Week 1 MongoDB Time-Series collection directly via API.
           </p>
 
+          {!can('canIngestTelemetry') && (
+            <div style={{ marginBottom: '12px', padding: '10px', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fbbf24', fontSize: '11px' }}>
+              Your role (<strong>{role}</strong>) is read-only. Operator or Admin role is required to ingest telemetry.
+            </div>
+          )}
+
           <form onSubmit={handleIngestSingle} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={{ fontSize: '11px', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Device ID</label>
+              <label style={{ fontSize: '11px', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>
+                Device ID (Registered Devices Only)
+              </label>
               <select
                 value={testDevice}
                 onChange={(e) => setTestDevice(e.target.value)}
+                disabled={devices.length === 0}
                 style={{ width: '100%', background: '#1e293b', border: '1px solid #334155', color: '#fff', padding: '8px', borderRadius: '6px', fontSize: '12px' }}
               >
-                <option value="TURBINE_001">TURBINE_001 (Turbine Sensor)</option>
-                <option value="TURBINE_002">TURBINE_002 (Turbine Sensor)</option>
-                <option value="MOTOR_102">MOTOR_102 (Motor Sensor)</option>
-                <option value="BOILER_201">BOILER_201 (Boiler Sensor)</option>
+                {devices.length === 0 ? (
+                  <option value="">No registered devices found</option>
+                ) : (
+                  devices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.deviceId} - {d.name} ({d.type})
+                    </option>
+                  ))
+                )}
               </select>
+              {devices.length === 0 && (
+                <span style={{ fontSize: '11px', color: '#f87171', display: 'block', marginTop: '4px' }}>
+                  No registered devices found. Please register devices in the Device Fleet section first.
+                </span>
+              )}
             </div>
 
             <div>
@@ -203,15 +242,16 @@ const Telemetry = () => {
 
             <button
               type="submit"
+              disabled={!can('canIngestTelemetry')}
               style={{
-                background: '#2563eb',
-                color: '#fff',
+                background: can('canIngestTelemetry') ? '#2563eb' : '#1e293b',
+                color: can('canIngestTelemetry') ? '#fff' : '#64748b',
                 border: 'none',
                 padding: '10px',
                 borderRadius: '6px',
                 fontSize: '13px',
                 fontWeight: 600,
-                cursor: 'pointer',
+                cursor: can('canIngestTelemetry') ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -224,6 +264,7 @@ const Telemetry = () => {
 
             <button
               type="button"
+              disabled={!can('canIngestTelemetry')}
               onClick={handleIngestBatch}
               style={{
                 background: '#1e293b',
