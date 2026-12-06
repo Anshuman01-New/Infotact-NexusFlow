@@ -11,10 +11,55 @@ const apiClient = axios.create({
   timeout: 10000
 });
 
+let tokenGetter = null;
+
+export function setAuthTokenGetter(getterFn) {
+  tokenGetter = getterFn;
+}
+
+// Attach Clerk session JWT automatically on every API request
+apiClient.interceptors.request.use(
+  async (config) => {
+    if (tokenGetter) {
+      try {
+        const token = await tokenGetter();
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+      } catch (err) {
+        console.warn('[API] Failed to retrieve Clerk session token:', err);
+      }
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
 export const api = {
   // System Health
   checkHealth: async () => {
     const response = await apiClient.get('/health');
+    return response.data;
+  },
+
+  // Users & RBAC (Clerk Auth)
+  getCurrentUser: async () => {
+    const response = await apiClient.get('/users/me');
+    return response.data;
+  },
+
+  getAllUsers: async () => {
+    const response = await apiClient.get('/users');
+    return response.data;
+  },
+
+  updateUserRole: async (id, role) => {
+    const response = await apiClient.patch(`/users/${id}/role`, { role });
+    return response.data;
+  },
+
+  updateUserStatus: async (id, isActive) => {
+    const response = await apiClient.patch(`/users/${id}/status`, { isActive });
     return response.data;
   },
 

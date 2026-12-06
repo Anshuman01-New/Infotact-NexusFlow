@@ -5,15 +5,35 @@ class SocketService {
     this.socket = null;
     this.listeners = new Map();
     this.isConnected = false;
+    this.tokenGetter = null;
   }
 
-  connect(url = 'http://localhost:5000') {
+  setTokenGetter(getterFn) {
+    this.tokenGetter = getterFn;
+  }
+
+  connect(url = 'http://localhost:5000', tokenGetter = null) {
+    if (tokenGetter) {
+      this.tokenGetter = tokenGetter;
+    }
     if (this.socket && this.socket.connected) return;
 
     this.socket = io(url, {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 10,
-      reconnectionDelay: 1000
+      reconnectionDelay: 1000,
+      auth: async (cb) => {
+        if (this.tokenGetter) {
+          try {
+            const token = await this.tokenGetter();
+            cb(token ? { token } : {});
+            return;
+          } catch (err) {
+            console.warn('[SocketService] Failed to attach Clerk token:', err);
+          }
+        }
+        cb({});
+      }
     });
 
     this.socket.on('connect', () => {
