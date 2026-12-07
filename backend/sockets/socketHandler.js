@@ -1,4 +1,5 @@
 const { Server } = require('socket.io');
+const { isClerkConfigured, verifySocketToken } = require('../middleware/authMiddleware');
 
 let io = null;
 
@@ -8,6 +9,26 @@ function initSocket(server) {
       origin: '*', //All origins are allowed to connect to the socket server
       methods: ['GET', 'POST']
     }
+  });
+
+  // Authenticate WebSocket handshakes via Clerk JWT when Clerk is configured
+  io.use(async (socket, next) => {
+    if (!isClerkConfigured()) {
+      return next();
+    }
+
+    const token =
+      socket.handshake.auth?.token ||
+      (socket.handshake.headers?.authorization || '').replace(/^Bearer\s+/i, '');
+
+    const verification = await verifySocketToken(token);
+    if (!verification.authenticated) {
+      return next(new Error(`Unauthorized WebSocket connection: ${verification.reason}`));
+    }
+
+    socket.data.userId = verification.user.clerkId;
+    socket.data.role = verification.user.role;
+    return next();
   });
 
   io.on('connection', (socket) => {
