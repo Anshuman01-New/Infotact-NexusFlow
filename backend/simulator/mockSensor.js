@@ -10,6 +10,7 @@
  *   node simulator/mockSensor.js --batch 50 --count 500
  */
 
+require('dotenv').config();
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
@@ -25,6 +26,7 @@ function getArg(flag, defaultValue) {
 }
 
 const API_URL = getArg('--url', process.env.TELEMETRY_API_URL || 'http://localhost:5000/api/telemetry');
+const API_KEY = getArg('--api-key', process.env.INGESTION_API_KEY || 'nexusflow-device-ingest-key-2026');
 const INTERVAL_MS = parseInt(getArg('--interval', '1000'), 10);
 const MAX_COUNT = args.includes('--count') ? parseInt(getArg('--count', '0'), 10) : 0;
 const BATCH_SIZE = parseInt(getArg('--batch', '1'), 10);
@@ -88,7 +90,8 @@ function sendHttpPost(urlStr, data) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData)
+        'Content-Length': Buffer.byteLength(postData),
+        'x-api-key': API_KEY
       }
     };
 
