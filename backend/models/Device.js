@@ -34,6 +34,10 @@ const DeviceSchema = new mongoose.Schema(
     lastSeen: {
       type: Date,
       default: Date.now
+    },
+    registeredBy: {
+      type: String,
+      default: 'system'
     }
   },
   {

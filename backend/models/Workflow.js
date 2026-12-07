@@ -27,6 +27,15 @@ const WorkflowSchema = new mongoose.Schema(
     viewport: {
       type: Object,
       default: {}
+    },
+    createdBy: {
+      type: String,
+      default: 'system',
+      index: true
+    },
+    updatedBy: {
+      type: String,
+      default: 'system'
     }
   },
   {

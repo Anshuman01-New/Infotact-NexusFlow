@@ -32,6 +32,14 @@ const AlertSchema = new mongoose.Schema(
       enum: ['active', 'acknowledged', 'resolved'],
       default: 'active'
     },
+    acknowledgedBy: {
+      type: String,
+      default: null
+    },
+    resolvedBy: {
+      type: String,
+      default: null
+    },
     timestamp: {
       type: Date,
       default: Date.now
