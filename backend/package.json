@@ -1,0 +1,43 @@
+{
+  "name": "nexusflow-backend",
+  "version": "1.0.0",
+  "description": "NexusFlow Visual IoT Telemetry & Rule Engine - Ingestion Backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "simulate": "node simulator/mockSensor.js",
+    "test": "node scripts/testCompiler.js && node scripts/testStorage.js && node scripts/testRealtimeAndAlerts.js && node scripts/testDeviceDeletion.js && node scripts/testAuth.js",
+    "test:compiler": "node scripts/testCompiler.js",
+    "test:storage": "node scripts/testStorage.js",
+    "test:realtime": "node scripts/testRealtimeAndAlerts.js",
+    "test:device-deletion": "node scripts/testDeviceDeletion.js",
+    "test:auth": "node scripts/testAuth.js",
+    "benchmark": "node scripts/benchmarkIngestion.js"
+  },
+  "keywords": [
+    "iot",
+    "telemetry",
+    "time-series",
+    "mongodb",
+    "rule-engine",
+    "express"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@clerk/express": "^2.1.102",
+    "axios": "^1.8.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.12.1",
+    "morgan": "^1.10.0",
+    "rxjs": "^7.8.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9",
+    "socket.io-client": "^4.8.4"
+  }
+}
