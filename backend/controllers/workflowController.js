@@ -127,7 +127,9 @@ exports.createWorkflow = async (req, res) => {
       isActive,
       nodes: nodes || [],
       edges: edges || [],
-      viewport: viewport || {}
+      viewport: viewport || {},
+      createdBy: req.user?.clerkId || 'system',
+      updatedBy: req.user?.clerkId || 'system'
     });
 
     const saved = await workflow.save();
@@ -192,6 +194,7 @@ exports.updateWorkflow = async (req, res) => {
     if (edges !== undefined) updateFields.edges = edges;
     if (viewport !== undefined) updateFields.viewport = viewport;
     if (isActive !== undefined) updateFields.isActive = isActive;
+    if (req.user?.clerkId) updateFields.updatedBy = req.user.clerkId;
 
     const updated = await Workflow.findByIdAndUpdate(
       req.params.id,
@@ -226,11 +229,20 @@ exports.updateWorkflow = async (req, res) => {
  */
 exports.deleteWorkflow = async (req, res) => {
   try {
-    const deleted = await Workflow.findByIdAndDelete(req.params.id);
-    if (!deleted) {
+    const existing = await Workflow.findById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ success: false, error: 'Workflow not found.' });
     }
 
+    // Operators may only delete workflows they created; admins can delete any workflow
+    if (req.user && req.user.role === 'operator' && existing.createdBy !== req.user.clerkId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Operators can only delete workflows they created. Only an Admin can delete system or shared workflows.'
+      });
+    }
+
+    const deleted = await Workflow.findByIdAndDelete(req.params.id);
     ruleEngine.undeployWorkflow(deleted._id);
 
     return res.json({

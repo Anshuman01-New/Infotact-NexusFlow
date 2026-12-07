@@ -41,7 +41,12 @@ exports.acknowledgeAlert = async (req, res) => {
   try {
     const alert = await Alert.findByIdAndUpdate(
       req.params.id,
-      { $set: { status: 'acknowledged' } },
+      {
+        $set: {
+          status: 'acknowledged',
+          acknowledgedBy: req.user?.clerkId || null
+        }
+      },
       { returnDocument: 'after' }
     );
 
@@ -63,7 +68,12 @@ exports.resolveAlert = async (req, res) => {
   try {
     const alert = await Alert.findByIdAndUpdate(
       req.params.id,
-      { $set: { status: 'resolved' } },
+      {
+        $set: {
+          status: 'resolved',
+          resolvedBy: req.user?.clerkId || null
+        }
+      },
       { returnDocument: 'after' }
     );
 

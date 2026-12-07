@@ -44,7 +44,8 @@ exports.registerDevice = async (req, res) => {
         name,
         type: type || 'Turbine Sensor',
         location: location || 'Factory Floor',
-        status: status || 'online'
+        status: status || 'online',
+        registeredBy: req.user?.clerkId || 'system'
       },
       { upsert: true, returnDocument: 'after', runValidators: true }
     );
