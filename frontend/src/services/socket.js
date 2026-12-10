@@ -12,7 +12,8 @@ class SocketService {
     this.tokenGetter = getterFn;
   }
 
-  connect(url = 'http://localhost:5000', tokenGetter = null) {
+  // url = 'http://localhost:5000'
+  connect(url = 'https://nexusflow-oqao.onrender.com', tokenGetter = null) {
     if (tokenGetter) {
       this.tokenGetter = tokenGetter;
     }
