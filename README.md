@@ -334,5 +334,5 @@ npm run test:auth
 ---
 
 ## 📖 Subproject Documentation & Testing Guides
-- [Backend Documentation & Testing Guide](backend\README.md)
-- [Frontend Documentation & Testing Guide](frontend\README.md)
+- [Backend Documentation & Testing Guide](./backend/README.md)
+- [Frontend Documentation & Testing Guide](./frontend/README.md)
