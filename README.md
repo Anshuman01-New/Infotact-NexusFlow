@@ -274,6 +274,7 @@ cd frontend
 npm install
 npm run dev              # Starts frontend on http://localhost:3000
 ```
+Replace ```https://nexusflow-oqao.onrender.com``` with ```http://localhost:5000``` in ```vite.config.js```, ```.env``` and ```socket.js``` files.
 
 ### 4. Run Mock Sensor Simulator
 In a separate terminal:
